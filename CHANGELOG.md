@@ -16,6 +16,8 @@ fails the release preflight rather than publishing nothing.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 
 - First release of `cli`, command-line argument parsing for XPhage by
