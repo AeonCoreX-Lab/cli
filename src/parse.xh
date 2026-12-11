@@ -1,0 +1,319 @@
+// ============================================================
+// cli -- parse.xh: the argument parser layer.
+//
+// Logic layer (.xh): cli_parse() turns an argument vector
+// into a CliResult value. It performs no I/O and never exits:
+// every problem (unknown flag, missing value, missing
+// required argument) is reported in the result for the
+// caller -- the execution layer -- to present. That split is
+// what makes the parser unit-testable without a process.
+//
+// Accepted forms:
+//   --flag            -f            -abc   (combined short_name flags)
+//   --opt value       --opt=value   -o value   -ovalue
+//   --                everything after is positional
+//   -h / --help       sets help_requested
+//   -V / --version    sets version_requested
+// A lone "-" is treated as a positional (the usual stdin
+// convention). Repeating an option keeps the last value.
+// ============================================================
+
+~link "string"
+
+// The outcome of one parse. When ok is false, error holds a
+// human-readable message and unknown lists every unrecognised
+// argument; the remaining fields still hold whatever was
+// successfully parsed before/around the problem.
+forge CliResult {
+    ok: bool
+    error: str
+    help_requested: bool
+    version_requested: bool
+    flags_set: Vec<str>
+    option_names: Vec<str>
+    option_values: Vec<str>
+    positional_values: Vec<str>
+    unknown: Vec<str>
+}
+
+pulse clix_result_new() -> CliResult {
+    atom flags_set: Vec<str> = spawn Vec<str> { }
+    atom option_names: Vec<str> = spawn Vec<str> { }
+    atom option_values: Vec<str> = spawn Vec<str> { }
+    atom positional_values: Vec<str> = spawn Vec<str> { }
+    atom unknown: Vec<str> = spawn Vec<str> { }
+    return spawn CliResult {
+        ok: true, error: "",
+        help_requested: false, version_requested: false,
+        flags_set: flags_set, option_names: option_names,
+        option_values: option_values,
+        positional_values: positional_values, unknown: unknown
+    }
+}
+
+// Index of the flag with this long_name name, or -1.
+pulse clix_find_flag(app: CliApp, long_name: str) -> int {
+    shadow i = 0
+    while i < app.flags.len() {
+        atom f = app.flags.get(i)
+        if f.long_name == long_name { return i }
+        i += 1
+    }
+    return -1
+}
+
+// Index of the flag with this short_name name, or -1.
+pulse clix_find_flag_short(app: CliApp, short_name: str) -> int {
+    if short_name == "" { return -1 }
+    shadow i = 0
+    while i < app.flags.len() {
+        atom f = app.flags.get(i)
+        if f.short_name == short_name { return i }
+        i += 1
+    }
+    return -1
+}
+
+// Index of the option with this long_name name, or -1.
+pulse clix_find_option(app: CliApp, long_name: str) -> int {
+    shadow i = 0
+    while i < app.options.len() {
+        atom o = app.options.get(i)
+        if o.long_name == long_name { return i }
+        i += 1
+    }
+    return -1
+}
+
+// Index of the option with this short_name name, or -1.
+pulse clix_find_option_short(app: CliApp, short_name: str) -> int {
+    if short_name == "" { return -1 }
+    shadow i = 0
+    while i < app.options.len() {
+        atom o = app.options.get(i)
+        if o.short_name == short_name { return i }
+        i += 1
+    }
+    return -1
+}
+
+pulse clix_set_flag(res: mut_ref CliResult, long_name: str) -> void {
+    shadow i = 0
+    while i < res.flags_set.len() {
+        if res.flags_set.get(i) == long_name { return }
+        i += 1
+    }
+    res.flags_set.push(long_name)
+}
+
+pulse clix_set_option(res: mut_ref CliResult, long_name: str, value: str) -> void {
+    shadow i = 0
+    while i < res.option_names.len() {
+        if res.option_names.get(i) == long_name {
+            res.option_values.set(i, value)
+            return
+        }
+        i += 1
+    }
+    res.option_names.push(long_name)
+    res.option_values.push(value)
+}
+
+pulse clix_fail(res: mut_ref CliResult, message: str) -> void {
+    res.ok = false
+    if res.error == "" {
+        res.error = message
+    }
+}
+
+// Parse args (WITHOUT the program name -- see cli_parse_os in
+// lib.xh for the process-argument form) against app.
+pulse cli_parse(app: CliApp, args: ref Vec<str>) -> CliResult {
+    shadow res = clix_result_new()
+    shadow only_positional = false
+    shadow i = 0
+    while i < args.len() {
+        atom arg = args.get(i)
+        i += 1
+        if only_positional || arg == "-" || !str_starts_with(arg, "-") || arg == "" {
+            res.positional_values.push(arg)
+        } elif arg == "--" {
+            only_positional = true
+        } elif str_starts_with(arg, "--") {
+            atom body = str_slice_from(arg, 2)
+            atom eq = str_find(body, "=")
+            shadow name = body
+            shadow inline_value = ""
+            shadow has_inline = false
+            if eq >= 0 {
+                name = str_slice_to(body, eq)
+                inline_value = str_slice_from(body, eq + 1)
+                has_inline = true
+            }
+            if name == "help" {
+                res.help_requested = true
+            } elif name == "version" {
+                res.version_requested = true
+            } elif clix_find_flag(app, name) >= 0 {
+                if has_inline {
+                    clix_fail(res, "flag --" + name + " does not take a value")
+                    res.unknown.push(arg)
+                } else {
+                    clix_set_flag(res, name)
+                }
+            } elif clix_find_option(app, name) >= 0 {
+                if has_inline {
+                    clix_set_option(res, name, inline_value)
+                } elif i < args.len() {
+                    clix_set_option(res, name, args.get(i))
+                    i += 1
+                } else {
+                    clix_fail(res, "option --" + name + " requires a value")
+                }
+            } else {
+                clix_fail(res, "unknown argument: --" + name)
+                res.unknown.push(arg)
+            }
+        } else {
+            // Short form: one or more single-character switches.
+            atom body = str_slice_from(arg, 1)
+            shadow j = 0
+            shadow consumed_rest = false
+            while j < str_len(body) && !consumed_rest {
+                atom ch = str_slice(body, j, j + 1)
+                if ch == "h" {
+                    res.help_requested = true
+                    j += 1
+                } elif ch == "V" {
+                    res.version_requested = true
+                    j += 1
+                } elif clix_find_flag_short(app, ch) >= 0 {
+                    atom fi = clix_find_flag_short(app, ch)
+                    atom fl = app.flags.get(fi)
+                    clix_set_flag(res, fl.long_name)
+                    j += 1
+                } elif clix_find_option_short(app, ch) >= 0 {
+                    atom oi = clix_find_option_short(app, ch)
+                    atom opt = app.options.get(oi)
+                    atom long_name = opt.long_name
+                    if j + 1 < str_len(body) {
+                        // -ovalue: the rest of the token is the value.
+                        clix_set_option(res, long_name, str_slice_from(body, j + 1))
+                    } elif i < args.len() {
+                        clix_set_option(res, long_name, args.get(i))
+                        i += 1
+                    } else {
+                        clix_fail(res, "option -" + ch + " requires a value")
+                    }
+                    consumed_rest = true
+                } else {
+                    clix_fail(res, "unknown argument: -" + ch)
+                    res.unknown.push("-" + ch)
+                    j += 1
+                }
+            }
+        }
+    }
+    // Defaults for options that were not supplied.
+    shadow k = 0
+    while k < app.options.len() {
+        atom o = app.options.get(k)
+        if o.default_value != "" && !cli_has_option(res, o.long_name) {
+            clix_set_option(res, o.long_name, o.default_value)
+        }
+        k += 1
+    }
+    // Required options and positionals, and surplus positionals.
+    // Help/version requests skip these checks: asking for help
+    // must work even when required arguments are missing.
+    if !res.help_requested && !res.version_requested {
+        k = 0
+        while k < app.options.len() {
+            atom o = app.options.get(k)
+            if o.required && !cli_has_option(res, o.long_name) {
+                clix_fail(res, "missing required option: --" + o.long_name)
+            }
+            k += 1
+        }
+        k = 0
+        while k < app.positionals.len() {
+            atom p = app.positionals.get(k)
+            if p.required && res.positional_values.len() <= k {
+                clix_fail(res, "missing required argument: <" + p.name + ">")
+            }
+            k += 1
+        }
+        if res.positional_values.len() > app.positionals.len() {
+            atom extra = res.positional_values.get(app.positionals.len())
+            clix_fail(res, "unexpected argument: " + extra)
+            res.unknown.push(extra)
+        }
+    }
+    return res
+}
+
+// True when the flag was present on the command line.
+pulse cli_has_flag(res: CliResult, long_name: str) -> bool {
+    shadow i = 0
+    while i < res.flags_set.len() {
+        if res.flags_set.get(i) == long_name { return true }
+        i += 1
+    }
+    return false
+}
+
+// True when the option has a value (supplied or defaulted).
+pulse cli_has_option(res: CliResult, long_name: str) -> bool {
+    shadow i = 0
+    while i < res.option_names.len() {
+        if res.option_names.get(i) == long_name { return true }
+        i += 1
+    }
+    return false
+}
+
+// The option's value, or None when it has none.
+pulse cli_get_option(res: CliResult, long_name: str) -> Option<str> {
+    shadow i = 0
+    while i < res.option_names.len() {
+        if res.option_names.get(i) == long_name {
+            return Option.Some(res.option_values.get(i))
+        }
+        i += 1
+    }
+    return Option.None
+}
+
+// The option's value, or fallback when it has none.
+pulse cli_option_or(res: CliResult, long_name: str, fallback: str) -> str {
+    shadow out = fallback
+    probe cli_get_option(res, long_name) {
+        diverge Option.Some(v) -> { out = v }
+        diverge Option.None -> { }
+    }
+    return out
+}
+
+// How many positional values were supplied.
+pulse cli_positional_count(res: CliResult) -> int {
+    return res.positional_values.len()
+}
+
+// The positional value at index (0-based, declaration order),
+// or None when out of range.
+pulse cli_positional(res: CliResult, index: int) -> Option<str> {
+    if index < 0 || index >= res.positional_values.len() {
+        return Option.None
+    }
+    return Option.Some(res.positional_values.get(index))
+}
+
+// The positional value at index, or fallback when absent.
+pulse cli_positional_or(res: CliResult, index: int, fallback: str) -> str {
+    shadow out = fallback
+    probe cli_positional(res, index) {
+        diverge Option.Some(v) -> { out = v }
+        diverge Option.None -> { }
+    }
+    return out
+}

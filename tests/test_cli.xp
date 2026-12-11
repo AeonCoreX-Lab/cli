@@ -1,0 +1,123 @@
+// Value-checked tests for the cli package. Every check
+// compares an actual parsed value against the expected one;
+// the process exit code is 0 only when all checks pass.
+// Run via tests/run_tests.sh (which compiles the package's
+// .xh modules together with this file, the same file list
+// XPM would pass for a consumer).
+
+~link "cli"
+~link "string"
+
+forge Counter {
+    n: int
+}
+
+pulse check(cond: bool, label: str, fails: mut_ref Counter) -> void {
+    if cond {
+        beam "ok   - " + label
+    } else {
+        beam "FAIL - " + label
+        fails.n += 1
+    }
+}
+
+pulse args_of(a: str, b: str, c: str, d: str) -> Vec<str> {
+    atom v: Vec<str> = spawn Vec<str> { }
+    if a != "~~none~~" { v.push(a) }
+    if b != "~~none~~" { v.push(b) }
+    if c != "~~none~~" { v.push(c) }
+    if d != "~~none~~" { v.push(d) }
+    return v
+}
+
+pulse demo_app() -> CliApp {
+    shadow app = cli_new("greet", "0.1.0", "Greet someone")
+    cli_add_flag(app, "verbose", "v", "Verbose output")
+    cli_add_flag(app, "upper", "u", "Shout the greeting")
+    cli_add_option(app, "greeting", "g", "TEXT", "Greeting word", "Hello")
+    cli_add_option(app, "output", "o", "FILE", "Write to FILE", "")
+    cli_add_positional(app, "name", "Who to greet", true)
+    cli_add_positional(app, "punct", "Trailing punctuation", false)
+    return app
+}
+
+pulse main() -> int {
+    shadow fails = spawn Counter { n: 0 }
+    shadow app = demo_app()
+
+    // Long flag + long_name option with separate value + positional.
+    atom r1 = cli_parse(app, args_of("--verbose", "--greeting", "Hi", "Nahid"))
+    check(r1.ok, "basic parse ok", fails)
+    check(cli_has_flag(r1, "verbose"), "long flag set", fails)
+    check(!cli_has_flag(r1, "upper"), "unset flag absent", fails)
+    check(cli_option_or(r1, "greeting", "?") == "Hi", "option value", fails)
+    check(cli_positional_or(r1, 0, "?") == "Nahid", "positional value", fails)
+    check(cli_positional_count(r1) == 1, "positional count", fails)
+
+    // --opt=value, combined short_name flags, default applied.
+    atom r2 = cli_parse(app, args_of("-vu", "--output=out.txt", "World", "!"))
+    check(r2.ok, "combined parse ok", fails)
+    check(cli_has_flag(r2, "verbose") && cli_has_flag(r2, "upper"), "combined short_name flags", fails)
+    check(cli_option_or(r2, "output", "?") == "out.txt", "--opt=value", fails)
+    check(cli_option_or(r2, "greeting", "?") == "Hello", "default value applied", fails)
+    check(cli_positional_or(r2, 1, "?") == "!", "second positional", fails)
+
+    // Short option with attached value; repeated option: last wins.
+    atom r3 = cli_parse(app, args_of("-gHey", "--greeting", "Yo", "Sam"))
+    check(cli_option_or(r3, "greeting", "?") == "Yo", "repeated option last wins", fails)
+    atom r3b = cli_parse(app, args_of("-gHey", "Sam", "~~none~~", "~~none~~"))
+    check(cli_option_or(r3b, "greeting", "?") == "Hey", "attached short_name value", fails)
+
+    // -- terminator: dash-leading values become positional.
+    atom r4 = cli_parse(app, args_of("--", "--verbose", "~~none~~", "~~none~~"))
+    check(r4.ok, "terminator parse ok", fails)
+    check(!cli_has_flag(r4, "verbose"), "terminator stops flag parsing", fails)
+    check(cli_positional_or(r4, 0, "?") == "--verbose", "terminator positional", fails)
+
+    // Help and version short_name-circuit required checks.
+    atom r5 = cli_parse(app, args_of("--help", "~~none~~", "~~none~~", "~~none~~"))
+    check(r5.ok && r5.help_requested, "--help requested, no required error", fails)
+    atom r6 = cli_parse(app, args_of("-V", "~~none~~", "~~none~~", "~~none~~"))
+    check(r6.ok && r6.version_requested, "-V requested", fails)
+    check(cli_version_text(app) == "greet 0.1.0", "version text", fails)
+
+    // Errors: unknown, missing value, missing required, surplus.
+    atom r7 = cli_parse(app, args_of("--nope", "Sam", "~~none~~", "~~none~~"))
+    check(!r7.ok, "unknown long_name rejected", fails)
+    check(r7.unknown.len() == 1, "unknown recorded", fails)
+    check(str_contains(r7.error, "unknown"), "unknown error message", fails)
+    atom r8 = cli_parse(app, args_of("-z", "Sam", "~~none~~", "~~none~~"))
+    check(!r8.ok, "unknown short_name rejected", fails)
+    atom r9 = cli_parse(app, args_of("--output", "~~none~~", "~~none~~", "~~none~~"))
+    check(!r9.ok && str_contains(r9.error, "requires a value"), "missing option value", fails)
+    atom r10 = cli_parse(app, args_of("~~none~~", "~~none~~", "~~none~~", "~~none~~"))
+    check(!r10.ok && str_contains(r10.error, "missing required argument"), "missing required positional", fails)
+    atom r11 = cli_parse(app, args_of("a", "b", "c", "~~none~~"))
+    check(!r11.ok && str_contains(r11.error, "unexpected"), "surplus positional rejected", fails)
+    atom r12 = cli_parse(app, args_of("--verbose=yes", "Sam", "~~none~~", "~~none~~"))
+    check(!r12.ok && str_contains(r12.error, "does not take a value"), "flag with value rejected", fails)
+
+    // Required option.
+    shadow app2 = cli_new("tool", "1.0.0", "")
+    cli_add_required_option(app2, "config", "c", "FILE", "Config file")
+    atom r13 = cli_parse(app2, args_of("~~none~~", "~~none~~", "~~none~~", "~~none~~"))
+    check(!r13.ok && str_contains(r13.error, "missing required option"), "missing required option", fails)
+    atom r14 = cli_parse(app2, args_of("-c", "x.toml", "~~none~~", "~~none~~"))
+    check(r14.ok && cli_option_or(r14, "config", "?") == "x.toml", "required option satisfied", fails)
+
+    // Help text contains the essentials.
+    atom help = cli_help(app)
+    check(str_contains(help, "USAGE:"), "help has usage", fails)
+    check(str_contains(help, "greet [OPTIONS] <name> [punct]"), "help usage line", fails)
+    check(str_contains(help, "--greeting <TEXT>"), "help lists option", fails)
+    check(str_contains(help, "(default: Hello)"), "help shows default", fails)
+    check(str_contains(help, "-h, --help"), "help lists --help", fails)
+    check(str_contains(cli_error_text(app, r7), "--help"), "error text points at help", fails)
+
+    if fails.n == 0 {
+        beam "ALL CLI TESTS PASSED"
+        return 0
+    }
+    beam f"{fails.n} CLI TEST(S) FAILED"
+    return 1
+}

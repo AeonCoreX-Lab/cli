@@ -1,0 +1,35 @@
+// ============================================================
+// greet.xh -- the LOGIC layer of the tri-modular example.
+//
+// This file declares what the program is: its command-line
+// specification and the pure pulse that turns a parse result
+// into the greeting line. It has no entry point and performs
+// no I/O, so every pulse here can be unit-tested by calling
+// it with values -- exactly how the cli package itself is
+// organised (spec.xh / parse.xh / lib.xh are all logic).
+//
+// The execution layer is the same-basename sibling greet.xp0.
+// ============================================================
+
+~link "cli"
+~link "string"
+
+// The program's command-line specification.
+pulse greet_app() -> CliApp {
+    shadow app = cli_new("greet", "0.1.0", "Greet someone from the command line")
+    cli_add_flag(app, "upper", "u", "Shout the greeting")
+    cli_add_option(app, "greeting", "g", "TEXT", "Greeting word", "Hello")
+    cli_add_positional(app, "name", "Who to greet", true)
+    return app
+}
+
+// Pure: parse result in, greeting line out. No printing, no
+// exiting -- the execution layer owns those decisions.
+pulse greet_line(res: CliResult) -> str {
+    shadow line = cli_option_or(res, "greeting", "Hello")
+        + ", " + cli_positional_or(res, 0, "world") + "!"
+    if cli_has_flag(res, "upper") {
+        line = str_upper(line)
+    }
+    return line
+}

@@ -1,0 +1,45 @@
+// greet -- the beginner, single-file (.xp) form.
+//
+// Everything lives in one file: link the package, describe
+// the command line, parse, act. When a program outgrows one
+// file, the same code splits into the tri-modular form shown
+// in examples/tri-modular/ (logic in .xh, execution in .xp0)
+// without changing a single cli_* call.
+//
+// In a consumer project (after `xpm add cli`) this file is
+// the whole program. Inside this repository, compile it with
+// the package sources, as tests/run_tests.sh does.
+
+~link "cli"
+~link "string"
+~link "io"
+~link "os"
+
+pulse main() -> int {
+    shadow app = cli_new("greet", "0.1.0", "Greet someone from the command line")
+    cli_add_flag(app, "upper", "u", "Shout the greeting")
+    cli_add_option(app, "greeting", "g", "TEXT", "Greeting word", "Hello")
+    cli_add_positional(app, "name", "Who to greet", true)
+
+    atom res = cli_parse_os(app)
+    if res.help_requested {
+        print(cli_help(app))
+        return 0
+    }
+    if res.version_requested {
+        println(cli_version_text(app))
+        return 0
+    }
+    if !res.ok {
+        eprint(cli_error_text(app, res))
+        return 2
+    }
+
+    shadow line = cli_option_or(res, "greeting", "Hello")
+        + ", " + cli_positional_or(res, 0, "world") + "!"
+    if cli_has_flag(res, "upper") {
+        line = str_upper(line)
+    }
+    println(line)
+    return 0
+}

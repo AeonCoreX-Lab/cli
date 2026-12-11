@@ -1,0 +1,53 @@
+// ============================================================
+// cli -- command-line argument parsing for XPhage programs.
+//
+// Package entry point (the [lib] path in xpm.toml). The logic
+// is split across the .xh modules in this directory:
+//
+//   spec.xh   CliApp/CliFlag/CliOption/CliPositional, the
+//             cli_new/cli_add_* builders, cli_help()
+//   parse.xh  CliResult, cli_parse(), and the cli_has_* /
+//             cli_get_* / cli_positional* accessors
+//   lib.xh    this file: the process-argument convenience
+//             pulse and error presentation
+//
+// XPM passes every .xh file in src/ to the compiler (this
+// file last), so consumers simply write:
+//
+//   ~link "cli"
+//
+// and call the cli_* pulses. There are no closures and no
+// hidden state: a specification is a value you build, parsing
+// is a pulse from (spec, args) to a result value, and your
+// execution layer decides what to print and when to exit.
+// ============================================================
+
+~link "string"
+~link "os"
+
+// Parse the process arguments (os_args() without the program
+// name) against app. This is the one pulse in the package
+// that touches the outside world; cli_parse() itself is pure.
+pulse cli_parse_os(app: CliApp) -> CliResult {
+    atom all = os_args()
+    atom args: Vec<str> = spawn Vec<str> { }
+    shadow i = 1
+    while i < all.len() {
+        args.push(all.get(i))
+        i += 1
+    }
+    return cli_parse(app, args)
+}
+
+// A ready-to-print error block for a failed parse: the error
+// message plus a pointer at --help. Ends with a newline.
+pulse cli_error_text(app: CliApp, res: CliResult) -> str {
+    return "error: " + res.error + "\nTry '" + app.name + " --help' for usage.\n"
+}
+
+// The package version, matching VERSION and xpm.toml.
+// (Named cli_package_version so it cannot be confused with
+// an application's own --version text.)
+pulse cli_package_version() -> str {
+    return "0.1.0"
+}

@@ -1,0 +1,39 @@
+// ============================================================
+// greet.xp0 -- the EXECUTION layer of the tri-modular
+// example.
+//
+// This file only runs the program: parse the process
+// arguments, present help/version/errors, print the result,
+// choose the exit code. All decisions about *what* the
+// program accepts and *what* it says live in greet.xh (the
+// logic layer); this layer is deliberately thin.
+//
+// Compile together with the logic layer and the package:
+//   xphage build <stdlib .xh files> src/*.xh \
+//       examples/tri-modular/greet.xh \
+//       examples/tri-modular/greet.xp0
+// (XPM consumers get the package files passed automatically;
+// see the README's architecture section.)
+// ============================================================
+
+~link "cli"
+~link "io"
+
+pulse main() -> int {
+    shadow app = greet_app()
+    atom res = cli_parse_os(app)
+    if res.help_requested {
+        print(cli_help(app))
+        return 0
+    }
+    if res.version_requested {
+        println(cli_version_text(app))
+        return 0
+    }
+    if !res.ok {
+        eprint(cli_error_text(app, res))
+        return 2
+    }
+    println(greet_line(res))
+    return 0
+}

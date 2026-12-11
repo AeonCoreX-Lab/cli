@@ -1,0 +1,180 @@
+// ============================================================
+// cli -- spec.xh: the application specification layer.
+//
+// Logic layer (.xh): pure declarations and pulses, no entry
+// point and no I/O. A CliApp describes what a command-line
+// program accepts -- flags, options and positionals -- and
+// cli_help() renders that description as help text. Parsing
+// itself lives in parse.xh; lib.xh is the package entry.
+//
+// Part of the `cli` package by AeonCoreX-Lab. Consumers link
+// the whole package with ~link "cli" (XPM passes every .xh
+// file in src/ to the compiler, lib.xh last).
+// ============================================================
+
+~link "string"
+
+// A boolean switch: --verbose / -v. Takes no value.
+forge CliFlag {
+    long_name: str
+    short_name: str
+    help: str
+}
+
+// A named value: --output file / --output=file / -o file.
+// default_value is "" for "no default"; required options must
+// be supplied on the command line (a default does not satisfy
+// a required option -- give it one or the other, not both).
+forge CliOption {
+    long_name: str
+    short_name: str
+    value_name: str
+    help: str
+    default_value: str
+    required: bool
+}
+
+// A bare argument, matched in declaration order.
+forge CliPositional {
+    name: str
+    help: str
+    required: bool
+}
+
+// The whole specification of one program's command line.
+forge CliApp {
+    name: str
+    version: str
+    about: str
+    flags: Vec<CliFlag>
+    options: Vec<CliOption>
+    positionals: Vec<CliPositional>
+}
+
+// Start a specification. -h/--help and -V/--version are
+// recognised automatically by the parser; do not redeclare
+// them.
+pulse cli_new(name: str, version: str, about: str) -> CliApp {
+    atom flags: Vec<CliFlag> = spawn Vec<CliFlag> { }
+    atom options: Vec<CliOption> = spawn Vec<CliOption> { }
+    atom positionals: Vec<CliPositional> = spawn Vec<CliPositional> { }
+    return spawn CliApp {
+        name: name, version: version, about: about,
+        flags: flags, options: options, positionals: positionals
+    }
+}
+
+// Add a boolean flag. Pass short_name = "" for no short_name form;
+// otherwise a single character without the dash ("v", not "-v").
+pulse cli_add_flag(app: mut_ref CliApp, long_name: str, short_name: str, help: str) -> void {
+    app.flags.push(spawn CliFlag { long_name: long_name, short_name: short_name, help: help })
+}
+
+// Add an option taking a value. default_value is used when the
+// option is absent; pass "" for no default.
+pulse cli_add_option(app: mut_ref CliApp, long_name: str, short_name: str, value_name: str, help: str, default_value: str) -> void {
+    app.options.push(spawn CliOption {
+        long_name: long_name, short_name: short_name, value_name: value_name,
+        help: help, default_value: default_value, required: false
+    })
+}
+
+// Add an option that must be supplied on the command line.
+pulse cli_add_required_option(app: mut_ref CliApp, long_name: str, short_name: str, value_name: str, help: str) -> void {
+    app.options.push(spawn CliOption {
+        long_name: long_name, short_name: short_name, value_name: value_name,
+        help: help, default_value: "", required: true
+    })
+}
+
+// Add a positional argument. Required positionals should be
+// declared before optional ones.
+pulse cli_add_positional(app: mut_ref CliApp, name: str, help: str, required: bool) -> void {
+    app.positionals.push(spawn CliPositional {
+        name: name, help: help, required: required
+    })
+}
+
+// "name version" on one line, as printed for --version.
+pulse cli_version_text(app: CliApp) -> str {
+    return app.name + " " + app.version
+}
+
+// Pad s on the right to at least width characters.
+pulse clix_pad(s: str, width: int) -> str {
+    shadow out = s
+    while str_len(out) < width {
+        out = out + " "
+    }
+    return out
+}
+
+// Render the full help text: usage line, about, then the
+// positionals, options and flags in declaration order, with
+// the automatic -h/--help and -V/--version listed last.
+// The text ends with a newline.
+pulse cli_help(app: CliApp) -> str {
+    shadow out = cli_version_text(app) + "\n"
+    if app.about != "" {
+        out = out + app.about + "\n"
+    }
+    out = out + "\nUSAGE:\n    " + app.name
+    if app.flags.len() > 0 || app.options.len() > 0 {
+        out = out + " [OPTIONS]"
+    }
+    shadow i = 0
+    while i < app.positionals.len() {
+        atom p = app.positionals.get(i)
+        if p.required {
+            out = out + " <" + p.name + ">"
+        } else {
+            out = out + " [" + p.name + "]"
+        }
+        i += 1
+    }
+    out = out + "\n"
+    if app.positionals.len() > 0 {
+        out = out + "\nARGS:\n"
+        i = 0
+        while i < app.positionals.len() {
+            atom p = app.positionals.get(i)
+            shadow label = "<" + p.name + ">"
+            if !p.required { label = "[" + p.name + "]" }
+            out = out + "    " + clix_pad(label, 24) + p.help + "\n"
+            i += 1
+        }
+    }
+    if app.options.len() > 0 {
+        out = out + "\nOPTIONS:\n"
+        i = 0
+        while i < app.options.len() {
+            atom o = app.options.get(i)
+            shadow label = "--" + o.long_name + " <" + o.value_name + ">"
+            if o.short_name != "" {
+                label = "-" + o.short_name + ", " + label
+            }
+            shadow note = o.help
+            if o.required {
+                note = note + " (required)"
+            } elif o.default_value != "" {
+                note = note + " (default: " + o.default_value + ")"
+            }
+            out = out + "    " + clix_pad(label, 24) + note + "\n"
+            i += 1
+        }
+    }
+    out = out + "\nFLAGS:\n"
+    i = 0
+    while i < app.flags.len() {
+        atom f = app.flags.get(i)
+        shadow label = "--" + f.long_name
+        if f.short_name != "" {
+            label = "-" + f.short_name + ", " + label
+        }
+        out = out + "    " + clix_pad(label, 24) + f.help + "\n"
+        i += 1
+    }
+    out = out + "    " + clix_pad("-h, --help", 24) + "Print this help text\n"
+    out = out + "    " + clix_pad("-V, --version", 24) + "Print the version\n"
+    return out
+}
