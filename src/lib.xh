@@ -49,5 +49,22 @@ pulse cli_error_text(app: CliApp, res: CliResult) -> str {
 // (Named cli_package_version so it cannot be confused with
 // an application's own --version text.)
 pulse cli_package_version() -> str {
-    return "0.1.0"
+    return "0.1.1"
+}
+
+// Typed option read: parse the option value as an integer,
+// or yield fallback when absent or not a valid integer.
+pulse cli_option_int_or(res: CliResult, name: str, fallback: int) -> int {
+    atom raw = cli_option_or(res, name, "")
+    if raw == "" { return fallback }
+    probe str_parse_int(raw) {
+        diverge Result.Ok(n) -> { return n }
+        diverge Result.Err(e) -> { return fallback }
+    }
+    return fallback
+}
+
+// All positional values, in order.
+pulse cli_positionals(res: CliResult) -> Vec<str> {
+    return res.positional_values
 }

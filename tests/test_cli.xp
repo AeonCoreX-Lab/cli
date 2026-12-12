@@ -114,7 +114,9 @@ pulse main() -> int {
     check(str_contains(help, "-h, --help"), "help lists --help", fails)
     check(str_contains(cli_error_text(app, r7), "--help"), "error text points at help", fails)
 
-    if fails.n == 0 {
+    check(cli_option_int_or(r14, "config", 7) == 7, "option int fallback", fails)
+    check(cli_positionals(r14).len() == 0, "positionals empty", fails)
+        if fails.n == 0 {
         beam "ALL CLI TESTS PASSED"
         return 0
     }

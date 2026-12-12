@@ -4,7 +4,7 @@
 # package compiles and its value-checked tests pass with the
 # compiler users actually have -- the LATEST official XPhage
 # release, downloaded from xphage-lang/XPhage and verified
-# against its SHA256SUMS by scripts/fetch-xphage.sh
+# against its SHA256SUMS by the setup-xphage action
 # (fail-loud, no from-source fallback) -- plus the latest
 # XPM release for `xpm check`, the same entry point a
 # consumer's build uses.
@@ -50,42 +50,14 @@ jobs:
             backends: "transpiler"
     steps:
       - uses: actions/checkout@v7
-      - name: Fetch the latest XPhage release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: sh scripts/fetch-xphage.sh "${{ matrix.triple }}" "$PWD/xphage-home"
-      - name: Fetch the latest XPM release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          mkdir -p xpm-dl
-          cd xpm-dl
-          # curl + public API (gh route failed exit 2 in CI);
-          # checksum verification unchanged.
-          curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" -o release.json https://api.github.com/repos/xphage-lang/XPM/releases/latest || { echo "::error::XPM release API fetch failed"; exit 1; }
-          grep -o '"browser_download_url": *"[^"]*"' release.json | sed 's/.*: *"//; s/"$//' > all-urls.txt
-          grep -- "-${{ matrix.triple }}.tar.gz$" all-urls.txt > urls.txt || { echo "::error::XPM archive asset not found"; cat all-urls.txt; exit 1; }
-          grep "/SHA256SUMS$" all-urls.txt >> urls.txt || { echo "::error::SHA256SUMS asset not found"; exit 1; }
-          curl -fsSL --retry 3 -O "$(sed -n 1p urls.txt)" || { echo "::error::XPM archive download failed"; exit 1; }
-          curl -fsSL --retry 3 -O "$(sed -n 2p urls.txt)" || { echo "::error::XPM SHA256SUMS download failed"; exit 1; }
-          ls -la
-          grep "${{ matrix.triple }}" SHA256SUMS > check.txt || { echo "::error::triple not in SHA256SUMS"; cat SHA256SUMS; exit 1; }
-          if command -v sha256sum >/dev/null; then sha256sum -c check.txt; else shasum -a 256 -c check.txt; fi || { echo "::error::XPM checksum verify failed"; exit 1; }
-          tar -xzf xpm-*-"${{ matrix.triple }}.tar.gz" || { echo "::error::XPM archive extract failed"; ls -la; exit 1; }
-          ls -la
+      - uses: xphage-lang/setup-xphage@v1
       - name: xpm check + package tests
-        env:
-          XPHAGE_HOME: ${{ github.workspace }}/xphage-home
         run: |
           set -eu
-          export PATH="$XPHAGE_HOME/bin:$PATH"
-          export XPHAGE_BIN="$XPHAGE_HOME/bin/xphage"
+          export XPHAGE_BIN="$(command -v xphage)"
           export XPM_XPHAGE="$XPHAGE_BIN"
           xphage --version
-          XPM_BIN=$(find "$PWD/xpm-dl" -name xpm -type f | head -1)
-          chmod +x "$XPM_BIN"
-          "$XPM_BIN" check
+          xpm check
           for b in ${{ matrix.backends }}; do
             echo "== backend: $b =="
             sh tests/run_tests.sh "$b"

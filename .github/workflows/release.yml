@@ -89,32 +89,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - name: Fetch the latest XPhage release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: sh scripts/fetch-xphage.sh x86_64-unknown-linux-gnu "$PWD/xphage-home"
-      - name: Fetch the latest XPM release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          mkdir -p xpm-dl
-          gh release download --repo xphage-lang/XPM \
-            --pattern "*x86_64-unknown-linux-gnu*" --pattern "SHA256SUMS" \
-            --dir xpm-dl
-          cd xpm-dl
-          grep "x86_64-unknown-linux-gnu" SHA256SUMS | sha256sum -c -
-          tar -xzf xpm-*-x86_64-unknown-linux-gnu.tar.gz
+      - uses: xphage-lang/setup-xphage@v1
       - name: xpm check + tests (all backends)
-        env:
-          XPHAGE_HOME: ${{ github.workspace }}/xphage-home
         run: |
           set -eu
-          export XPHAGE_BIN="$XPHAGE_HOME/bin/xphage"
+          export XPHAGE_BIN="$(command -v xphage)"
           export XPM_XPHAGE="$XPHAGE_BIN"
-          XPM_BIN=$(find "$PWD/xpm-dl" -name xpm -type f | head -1)
-          chmod +x "$XPM_BIN"
-          "$XPM_BIN" check
+          xpm check
           for b in transpiler llvm xil; do
             echo "== backend: $b =="
             sh tests/run_tests.sh "$b"

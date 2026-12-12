@@ -159,3 +159,7 @@ The positional at `index`, or `fallback`.
 
 The package version (`"0.1.0"`), matching `VERSION` and `xpm.toml`.
 Named distinctly from an application's own `--version` text.
+
+## New in 0.1.1
+
+- `cli_option_int_or` — see the source comments in `src/lib.xh` for the exact signature and semantics. Requires XPhage 0.1.1.

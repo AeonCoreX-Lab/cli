@@ -199,3 +199,5 @@ maintainer-approved `xpm publish` + registry PR flow. See
 ## License
 
 AGPL-3.0 — see [`LICENSE`](LICENSE).
+
+Version 0.1.1 adds `cli_option_int_or` (see `docs/`), requires XPhage 0.1.1, is signed on Spore (Ed25519), and its CI uses the official `xphage-lang/setup-xphage@v1` action.
