@@ -16,6 +16,8 @@ fails the release preflight rather than publishing nothing.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
 ### Added
 
 - New helpers in 0.1.1: `cli_option_int_or` and companions (see API docs),
