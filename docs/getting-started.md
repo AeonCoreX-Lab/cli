@@ -48,15 +48,15 @@ pulse main() -> int {
         return 0
     }
     if res.version_requested {
-        println(cli_version_text(app))
+        beam cli_version_text(app)
         return 0
     }
     if !res.ok {
         eprint(cli_error_text(app, res))
         return 2
     }
-    println(cli_option_or(res, "greeting", "Hello") + ", "
-        + cli_positional_or(res, 0, "world") + "!")
+    beam cli_option_or(res, "greeting", "Hello") + ", "
+        + cli_positional_or(res, 0, "world") + "!"
     return 0
 }
 ```

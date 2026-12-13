@@ -45,7 +45,7 @@ pulse main() -> int {
         return 0
     }
     if res.version_requested {
-        println(cli_version_text(app))
+        beam cli_version_text(app)
         return 0
     }
     if !res.ok {
@@ -58,7 +58,7 @@ pulse main() -> int {
     if cli_has_flag(res, "upper") {
         line = str_upper(line)
     }
-    println(line)
+    beam line
     return 0
 }
 ```

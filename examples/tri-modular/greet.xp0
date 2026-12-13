@@ -27,13 +27,13 @@ pulse main() -> int {
         return 0
     }
     if res.version_requested {
-        println(cli_version_text(app))
+        beam cli_version_text(app)
         return 0
     }
     if !res.ok {
         eprint(cli_error_text(app, res))
         return 2
     }
-    println(greet_line(res))
+    beam greet_line(res)
     return 0
 }

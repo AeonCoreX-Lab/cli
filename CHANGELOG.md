@@ -16,7 +16,9 @@ fails the release preflight rather than publishing nothing.
 
 ## [Unreleased]
 
-## [0.1.1] - 2026-12-12
+### Fixed
+
+- Examples and docs now use `beam` (the canonical newline output); the stdlib `println` duplicate was removed in XPhage v0.2.0.
 
 ### Added
 
