@@ -49,7 +49,7 @@ pulse cli_error_text(app: CliApp, res: CliResult) -> str {
 // (Named cli_package_version so it cannot be confused with
 // an application's own --version text.)
 pulse cli_package_version() -> str {
-    return "0.1.1"
+    return "0.1.2"
 }
 
 // Typed option read: parse the option value as an integer,

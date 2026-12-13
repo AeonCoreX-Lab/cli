@@ -1,6 +1,6 @@
 [package]
 name = "cli"
-version = "0.1.1"
+version = "0.1.2"
 description = "Command-line argument parsing for XPhage: flags, options, positionals and generated help text"
 authors = ["AeonCoreX"]
 license = "AGPL-3.0"
